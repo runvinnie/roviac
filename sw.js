@@ -1,4 +1,4 @@
-const CACHE_NAME = "roviac-v8";
+const CACHE_NAME = "roviac-v9";
 const ASSETS = [
   "./",
   "./index.html",

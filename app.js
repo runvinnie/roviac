@@ -1,6 +1,6 @@
 const I18N = {
   es: {
-    "app.tagline": "Registra la visita, verifica las evidencias, entrega el informe.",
+    "app.tagline": "App móvil para convertir cada visita a obra en un informe impecable.",
     "common.back": "← Volver",
     "common.cancel": "Cancelar",
     "common.create": "Crear",
@@ -37,7 +37,7 @@ const I18N = {
     "report.signed": "Firmado"
   },
   en: {
-    "app.tagline": "Record the visit, verify the evidence, deliver the report.",
+    "app.tagline": "Mobile app to turn every construction site visit into a polished report.",
     "common.back": "← Back",
     "common.cancel": "Cancel",
     "common.create": "Create",

@@ -75,8 +75,18 @@ const I18N = {
   }
 };
 
+function loadVisitsFromStorage() {
+  try {
+    const raw = localStorage.getItem("roviac_visits");
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
+}
+
 let currentLang = localStorage.getItem("roviac_lang") || "es";
-let visits = JSON.parse(localStorage.getItem("roviac_visits") || "[]");
+let visits = loadVisitsFromStorage();
 let activeVisitId = null;
 let pendingPhotoDataUrl = "";
 let deferredInstallPrompt = null;
@@ -107,7 +117,8 @@ function initPWA() {
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     deferredInstallPrompt = e;
-    document.getElementById("btn-install").classList.remove("hidden");
+    const btn = document.getElementById("btn-install");
+    if (btn) btn.classList.remove("hidden");
   });
 }
 
@@ -116,7 +127,8 @@ async function installApp() {
   deferredInstallPrompt.prompt();
   await deferredInstallPrompt.userChoice;
   deferredInstallPrompt = null;
-  document.getElementById("btn-install").classList.add("hidden");
+  const btn = document.getElementById("btn-install");
+  if (btn) btn.classList.add("hidden");
 }
 
 function t(key, lang = currentLang) {
@@ -124,17 +136,24 @@ function t(key, lang = currentLang) {
 }
 
 function setLanguage(lang) {
-  currentLang = lang;
-  localStorage.setItem("roviac_lang", lang);
-  document.documentElement.lang = lang;
-  document.getElementById("btn-es").classList.toggle("active", lang === "es");
-  document.getElementById("btn-en").classList.toggle("active", lang === "en");
-  document.getElementById("report-lang-select").value = lang;
-  updateBrandLogo(lang);
+  currentLang = lang === "en" ? "en" : "es";
+  localStorage.setItem("roviac_lang", currentLang);
+  document.documentElement.lang = currentLang;
+
+  const btnEs = document.getElementById("btn-es");
+  const btnEn = document.getElementById("btn-en");
+  if (btnEs) btnEs.classList.toggle("active", currentLang === "es");
+  if (btnEn) btnEn.classList.toggle("active", currentLang === "en");
+
+  const reportLangSelect = document.getElementById("report-lang-select");
+  if (reportLangSelect) reportLangSelect.value = currentLang;
+
+  updateBrandLogo(currentLang);
   applyTranslations();
   renderHome();
   if (activeVisitId) renderVisit();
-  if (document.getElementById("view-report").classList.contains("active")) renderReport();
+  const reportView = document.getElementById("view-report");
+  if (reportView && reportView.classList.contains("active")) renderReport();
 }
 
 function applyTranslations() {
@@ -145,31 +164,35 @@ function applyTranslations() {
 
 function showView(name) {
   document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
-  document.getElementById(`view-${name}`).classList.add("active");
+  const target = document.getElementById(`view-${name}`);
+  if (target) target.classList.add("active");
 }
 
 function saveData() {
+  const badge = document.getElementById("sync-badge");
   try {
     localStorage.setItem("roviac_visits", JSON.stringify(visits));
-    document.getElementById("sync-badge").textContent = "Local OK";
+    if (badge) badge.textContent = "Local OK";
   } catch (err) {
-    document.getElementById("sync-badge").textContent = "Storage full";
+    if (badge) badge.textContent = "Storage full";
   }
 }
 
 function renderHome() {
   const list = document.getElementById("visits-list");
+  if (!list) return;
   if (visits.length === 0) {
     list.innerHTML = `<div class="card muted">${t("home.empty")}</div>`;
     return;
   }
   list.innerHTML = visits
     .map((v) => {
-      const issues = v.items.filter((i) => i.status === "issue").length;
+      const items = Array.isArray(v.items) ? v.items : [];
+      const issues = items.filter((i) => i.status === "issue").length;
       return `
-        <div class="card clickable" onclick="openVisit('${v.id}')">
-          <strong>${escapeHtml(v.project)}</strong>
-          <p class="muted">${v.date} · ${escapeHtml(v.inspector)} · ${v.items.length} pts${issues ? ` · <span style="color:var(--issue)">${issues} ${t("item.status_issue")}</span>` : ""}</p>
+        <div class="card clickable" onclick="openVisit('${escapeHtml(String(v.id))}')">
+          <strong>${escapeHtml(v.project || "")}</strong>
+          <p class="muted">${escapeHtml(v.date || "")} · ${escapeHtml(v.inspector || "")} · ${items.length} pts${issues ? ` · <span style="color:var(--issue)">${issues} ${t("item.status_issue")}</span>` : ""}</p>
         </div>
       `;
     })
@@ -177,27 +200,51 @@ function renderHome() {
 }
 
 function openNewVisitModal() {
-  document.getElementById("new-visit-date").value = new Date().toISOString().split("T")[0];
-  document.getElementById("modal-visit").classList.remove("hidden");
+  const dateEl = document.getElementById("new-visit-date");
+  const modal = document.getElementById("modal-visit");
+  if (dateEl) dateEl.value = new Date().toISOString().split("T")[0];
+  if (modal) modal.classList.remove("hidden");
 }
 
 function closeNewVisitModal() {
-  document.getElementById("modal-visit").classList.add("hidden");
+  const modal = document.getElementById("modal-visit");
+  if (modal) modal.classList.add("hidden");
+  const form = document.getElementById("visit-form");
+  if (form) form.reset();
 }
 
 function createVisit(e) {
-  e.preventDefault();
+  if (e && typeof e.preventDefault === "function") e.preventDefault();
+
+  const projectEl = document.getElementById("new-visit-project");
+  const inspectorEl = document.getElementById("new-visit-inspector");
+  const dateEl = document.getElementById("new-visit-date");
+
+  const project = projectEl ? projectEl.value.trim() : "";
+  const inspector = inspectorEl ? inspectorEl.value.trim() : "";
+  const date = dateEl && dateEl.value ? dateEl.value : new Date().toISOString().split("T")[0];
+
+  if (!project || !inspector) {
+    if (projectEl && !project) projectEl.focus();
+    else if (inspectorEl && !inspector) inspectorEl.focus();
+    return;
+  }
+
   const visit = {
     id: Date.now().toString(),
-    project: document.getElementById("new-visit-project").value.trim(),
-    inspector: document.getElementById("new-visit-inspector").value.trim(),
-    date: document.getElementById("new-visit-date").value,
+    project,
+    inspector,
+    date,
     signature: "",
     items: []
   };
-  visits.unshift(visit);
+
+  visits = [visit, ...visits];
   saveData();
-  e.target.reset();
+
+  if (e && e.target && typeof e.target.reset === "function") {
+    e.target.reset();
+  }
   closeNewVisitModal();
   renderHome();
   openVisit(visit.id);
@@ -210,18 +257,22 @@ function openVisit(id) {
 }
 
 function getActiveVisit() {
-  return visits.find((v) => v.id === activeVisitId);
+  return visits.find((v) => String(v.id) === String(activeVisitId));
 }
 
 function renderVisit() {
   const visit = getActiveVisit();
   if (!visit) return;
+  const items = Array.isArray(visit.items) ? visit.items : [];
+
   document.getElementById("visit-title-display").textContent = visit.project;
   document.getElementById("visit-date-display").textContent = visit.date;
   document.getElementById("visit-inspector-display").textContent = visit.inspector;
 
   const counts = { ok: 0, issue: 0, pending: 0, na: 0 };
-  visit.items.forEach((i) => counts[i.status]++);
+  items.forEach((i) => {
+    if (counts[i.status] !== undefined) counts[i.status]++;
+  });
   document.getElementById("visit-counters").innerHTML = `
     <span class="tag ok">${counts.ok} ${t("item.status_ok")}</span>
     <span class="tag issue">${counts.issue} ${t("item.status_issue")}</span>
@@ -230,11 +281,11 @@ function renderVisit() {
   `;
 
   const list = document.getElementById("items-list");
-  if (visit.items.length === 0) {
+  if (items.length === 0) {
     list.innerHTML = `<div class="card muted">${t("visit.empty_items")}</div>`;
     return;
   }
-  list.innerHTML = visit.items
+  list.innerHTML = items
     .map(
       (i) => `
       <div class="card">
@@ -253,9 +304,12 @@ function renderVisit() {
 function openNewItemForm() {
   pendingPhotoDataUrl = "";
   stopVoiceDictation();
-  document.getElementById("item-form").reset();
-  document.getElementById("voice-status").textContent = "";
-  document.getElementById("photo-preview").classList.add("hidden");
+  const form = document.getElementById("item-form");
+  if (form) form.reset();
+  const voiceStatus = document.getElementById("voice-status");
+  if (voiceStatus) voiceStatus.textContent = "";
+  const preview = document.getElementById("photo-preview");
+  if (preview) preview.classList.add("hidden");
   showView("item");
 }
 
@@ -264,7 +318,7 @@ function toggleVoiceDictation() {
   const statusEl = document.getElementById("voice-status");
   const btn = document.getElementById("btn-voice");
   if (!SpeechRec) {
-    statusEl.textContent = t("item.voice_unsupported");
+    if (statusEl) statusEl.textContent = t("item.voice_unsupported");
     return;
   }
   if (isListening) {
@@ -276,13 +330,13 @@ function toggleVoiceDictation() {
   recognition.interimResults = false;
   recognition.onstart = () => {
     isListening = true;
-    btn.classList.add("listening");
-    statusEl.textContent = t("item.voice_listening");
+    if (btn) btn.classList.add("listening");
+    if (statusEl) statusEl.textContent = t("item.voice_listening");
   };
   recognition.onresult = (ev) => {
     const transcript = ev.results[0][0].transcript;
     const notes = document.getElementById("item-notes");
-    notes.value = notes.value ? `${notes.value} ${transcript}` : transcript;
+    if (notes) notes.value = notes.value ? `${notes.value} ${transcript}` : transcript;
   };
   recognition.onend = () => stopVoiceDictation();
   recognition.onerror = () => stopVoiceDictation();
@@ -291,8 +345,10 @@ function toggleVoiceDictation() {
 
 function stopVoiceDictation() {
   isListening = false;
-  document.getElementById("btn-voice").classList.remove("listening");
-  document.getElementById("voice-status").textContent = "";
+  const btn = document.getElementById("btn-voice");
+  const statusEl = document.getElementById("voice-status");
+  if (btn) btn.classList.remove("listening");
+  if (statusEl) statusEl.textContent = "";
   if (recognition) {
     try { recognition.stop(); } catch (_) {}
     recognition = null;
@@ -300,7 +356,7 @@ function stopVoiceDictation() {
 }
 
 function previewPhoto(e) {
-  const file = e.target.files[0];
+  const file = e.target.files && e.target.files[0];
   if (!file) return;
   const reader = new FileReader();
   reader.onload = function (ev) {
@@ -314,8 +370,10 @@ function previewPhoto(e) {
       canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
       pendingPhotoDataUrl = canvas.toDataURL("image/jpeg", 0.65);
       const preview = document.getElementById("photo-preview");
-      preview.src = pendingPhotoDataUrl;
-      preview.classList.remove("hidden");
+      if (preview) {
+        preview.src = pendingPhotoDataUrl;
+        preview.classList.remove("hidden");
+      }
     };
     img.src = ev.target.result;
   };
@@ -326,7 +384,10 @@ function saveItem(e) {
   e.preventDefault();
   stopVoiceDictation();
   const visit = getActiveVisit();
-  const status = document.querySelector('input[name="status"]:checked').value;
+  if (!visit) return;
+  const checked = document.querySelector('input[name="status"]:checked');
+  const status = checked ? checked.value : "ok";
+  if (!Array.isArray(visit.items)) visit.items = [];
   visit.items.push({
     id: Date.now().toString(),
     title: document.getElementById("item-title").value.trim(),
@@ -341,6 +402,7 @@ function saveItem(e) {
 
 function initSignatureCanvas() {
   const canvas = document.getElementById("sig-canvas");
+  if (!canvas) return;
   const ctx = canvas.getContext("2d");
   ctx.lineWidth = 2.5;
   ctx.lineCap = "round";
@@ -390,6 +452,7 @@ function initSignatureCanvas() {
 
 function loadSignatureToCanvas(dataUrl) {
   const canvas = document.getElementById("sig-canvas");
+  if (!canvas) return;
   const ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (!dataUrl) return;
@@ -421,16 +484,21 @@ function prepareAndPrint() {
 
 function renderReport() {
   const visit = getActiveVisit();
-  if (!visit) return;
-  const lang = document.getElementById("report-lang-select").value;
+  const container = document.getElementById("report-content");
+  if (!visit || !container) return;
+  const langSelect = document.getElementById("report-lang-select");
+  const lang = langSelect ? langSelect.value : currentLang;
+  const items = Array.isArray(visit.items) ? visit.items : [];
   const counts = { ok: 0, issue: 0, pending: 0, na: 0 };
-  visit.items.forEach((i) => counts[i.status]++);
+  items.forEach((i) => {
+    if (counts[i.status] !== undefined) counts[i.status]++;
+  });
 
-  document.getElementById("report-content").innerHTML = `
+  container.innerHTML = `
     <div style="border-bottom:2px solid var(--primary);padding-bottom:12px;margin-bottom:16px;">
       <img src="${getBrandLogoSrc(lang)}" class="report-logo" alt="ROVIAC" />
       <h2 style="margin-top:10px;">${t("report.heading", lang)}</h2>
-      <p class="muted"><strong>${t("visit.project_name", lang)}:</strong> ${escapeHtml(visit.project)} | <strong>${t("visit.date", lang)}:</strong> ${visit.date} | <strong>${t("visit.inspector", lang)}:</strong> ${escapeHtml(visit.inspector)}</p>
+      <p class="muted"><strong>${t("visit.project_name", lang)}:</strong> ${escapeHtml(visit.project)} | <strong>${t("visit.date", lang)}:</strong> ${escapeHtml(visit.date)} | <strong>${t("visit.inspector", lang)}:</strong> ${escapeHtml(visit.inspector)}</p>
     </div>
     <h3>${t("report.summary", lang)}</h3>
     <div class="counters" style="margin-bottom:18px;">
@@ -440,7 +508,7 @@ function renderReport() {
       <span class="tag na">${counts.na} ${t("item.status_na", lang)}</span>
     </div>
     <h3>${t("report.evidences", lang)}</h3>
-    ${visit.items
+    ${items
       .map(
         (i, idx) => `
         <div class="report-item">
@@ -463,7 +531,7 @@ function renderReport() {
 }
 
 function escapeHtml(str = "") {
-  return str.replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+  return String(str).replace(/[&<>"']/g, (m) => ({ "&": "&", "<": "<", ">": ">", '"': """, "'": "'" }[m]));
 }
 
 // Arranque

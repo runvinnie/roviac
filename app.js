@@ -4,6 +4,9 @@ const I18N = {
     "common.back": "← Volver",
     "common.cancel": "Cancelar",
     "common.create": "Crear",
+    "common.delete": "Borrar",
+    "common.confirm_delete_visit": "¿Borrar esta visita y todos sus puntos?",
+    "common.confirm_delete_item": "¿Borrar este punto de revisión?",
     "home.title": "Mis Visitas",
     "home.new_visit": "+ Nueva visita",
     "home.empty": "Todavía no hay visitas. Crea la primera para empezar.",
@@ -41,6 +44,9 @@ const I18N = {
     "common.back": "← Back",
     "common.cancel": "Cancel",
     "common.create": "Create",
+    "common.delete": "Delete",
+    "common.confirm_delete_visit": "Delete this visit and all its items?",
+    "common.confirm_delete_item": "Delete this inspection item?",
     "home.title": "My Visits",
     "home.new_visit": "+ New visit",
     "home.empty": "No visits yet. Create your first one to get started.",
@@ -189,10 +195,16 @@ function renderHome() {
     .map((v) => {
       const items = Array.isArray(v.items) ? v.items : [];
       const issues = items.filter((i) => i.status === "issue").length;
+      const safeId = escapeHtml(String(v.id));
       return `
-        <div class="card clickable" onclick="openVisit('${escapeHtml(String(v.id))}')">
-          <strong>${escapeHtml(v.project || "")}</strong>
-          <p class="muted">${escapeHtml(v.date || "")} · ${escapeHtml(v.inspector || "")} · ${items.length} pts${issues ? ` · <span style="color:var(--issue)">${issues} ${t("item.status_issue")}</span>` : ""}</p>
+        <div class="card clickable" onclick="openVisit('${safeId}')">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+            <div>
+              <strong>${escapeHtml(v.project || "")}</strong>
+              <p class="muted">${escapeHtml(v.date || "")} · ${escapeHtml(v.inspector || "")} · ${items.length} pts${issues ? ` · <span style="color:var(--issue)">${issues}${t("item.status_issue")}</span>` : ""}</p>
+            </div>
+            <button type="button" class="btn small secondary" onclick="event.stopPropagation(); deleteVisit('${safeId}')">${t("common.delete")}</button>
+          </div>
         </div>
       `;
     })
@@ -242,299 +254,4 @@ function createVisit(e) {
   visits = [visit, ...visits];
   saveData();
 
-  if (e && e.target && typeof e.target.reset === "function") {
-    e.target.reset();
-  }
-  closeNewVisitModal();
-  renderHome();
-  openVisit(visit.id);
-}
-
-function openVisit(id) {
-  activeVisitId = id;
-  renderVisit();
-  showView("visit");
-}
-
-function getActiveVisit() {
-  return visits.find((v) => String(v.id) === String(activeVisitId));
-}
-
-function renderVisit() {
-  const visit = getActiveVisit();
-  if (!visit) return;
-  const items = Array.isArray(visit.items) ? visit.items : [];
-
-  document.getElementById("visit-title-display").textContent = visit.project;
-  document.getElementById("visit-date-display").textContent = visit.date;
-  document.getElementById("visit-inspector-display").textContent = visit.inspector;
-
-  const counts = { ok: 0, issue: 0, pending: 0, na: 0 };
-  items.forEach((i) => {
-    if (counts[i.status] !== undefined) counts[i.status]++;
-  });
-  document.getElementById("visit-counters").innerHTML = `
-    <span class="tag ok">${counts.ok} ${t("item.status_ok")}</span>
-    <span class="tag issue">${counts.issue} ${t("item.status_issue")}</span>
-    <span class="tag pending">${counts.pending} ${t("item.status_pending")}</span>
-    <span class="tag na">${counts.na} ${t("item.status_na")}</span>
-  `;
-
-  const list = document.getElementById("items-list");
-  if (items.length === 0) {
-    list.innerHTML = `<div class="card muted">${t("visit.empty_items")}</div>`;
-    return;
-  }
-  list.innerHTML = items
-    .map(
-      (i) => `
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <strong>${escapeHtml(i.title)}</strong>
-          <span class="tag ${i.status}">${t("item.status_" + i.status)}</span>
-        </div>
-        ${i.notes ? `<p class="muted" style="margin-top:6px;">${escapeHtml(i.notes)}</p>` : ""}
-        ${i.photo ? `<img src="${i.photo}" class="photo-preview" style="margin-top:8px;" />` : ""}
-      </div>
-    `
-    )
-    .join("");
-}
-
-function openNewItemForm() {
-  pendingPhotoDataUrl = "";
-  stopVoiceDictation();
-  const form = document.getElementById("item-form");
-  if (form) form.reset();
-  const voiceStatus = document.getElementById("voice-status");
-  if (voiceStatus) voiceStatus.textContent = "";
-  const preview = document.getElementById("photo-preview");
-  if (preview) preview.classList.add("hidden");
-  showView("item");
-}
-
-function toggleVoiceDictation() {
-  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const statusEl = document.getElementById("voice-status");
-  const btn = document.getElementById("btn-voice");
-  if (!SpeechRec) {
-    if (statusEl) statusEl.textContent = t("item.voice_unsupported");
-    return;
-  }
-  if (isListening) {
-    stopVoiceDictation();
-    return;
-  }
-  recognition = new SpeechRec();
-  recognition.lang = currentLang === "en" ? "en-US" : "es-ES";
-  recognition.interimResults = false;
-  recognition.onstart = () => {
-    isListening = true;
-    if (btn) btn.classList.add("listening");
-    if (statusEl) statusEl.textContent = t("item.voice_listening");
-  };
-  recognition.onresult = (ev) => {
-    const transcript = ev.results[0][0].transcript;
-    const notes = document.getElementById("item-notes");
-    if (notes) notes.value = notes.value ? `${notes.value} ${transcript}` : transcript;
-  };
-  recognition.onend = () => stopVoiceDictation();
-  recognition.onerror = () => stopVoiceDictation();
-  recognition.start();
-}
-
-function stopVoiceDictation() {
-  isListening = false;
-  const btn = document.getElementById("btn-voice");
-  const statusEl = document.getElementById("voice-status");
-  if (btn) btn.classList.remove("listening");
-  if (statusEl) statusEl.textContent = "";
-  if (recognition) {
-    try { recognition.stop(); } catch (_) {}
-    recognition = null;
-  }
-}
-
-function previewPhoto(e) {
-  const file = e.target.files && e.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = function (ev) {
-    const img = new Image();
-    img.onload = function () {
-      const canvas = document.createElement("canvas");
-      const maxWidth = 900;
-      const scale = Math.min(1, maxWidth / img.width);
-      canvas.width = img.width * scale;
-      canvas.height = img.height * scale;
-      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
-      pendingPhotoDataUrl = canvas.toDataURL("image/jpeg", 0.65);
-      const preview = document.getElementById("photo-preview");
-      if (preview) {
-        preview.src = pendingPhotoDataUrl;
-        preview.classList.remove("hidden");
-      }
-    };
-    img.src = ev.target.result;
-  };
-  reader.readAsDataURL(file);
-}
-
-function saveItem(e) {
-  e.preventDefault();
-  stopVoiceDictation();
-  const visit = getActiveVisit();
-  if (!visit) return;
-  const checked = document.querySelector('input[name="status"]:checked');
-  const status = checked ? checked.value : "ok";
-  if (!Array.isArray(visit.items)) visit.items = [];
-  visit.items.push({
-    id: Date.now().toString(),
-    title: document.getElementById("item-title").value.trim(),
-    status,
-    notes: document.getElementById("item-notes").value.trim(),
-    photo: pendingPhotoDataUrl
-  });
-  saveData();
-  renderVisit();
-  showView("visit");
-}
-
-function initSignatureCanvas() {
-  const canvas = document.getElementById("sig-canvas");
-  if (!canvas) return;
-  const ctx = canvas.getContext("2d");
-  ctx.lineWidth = 2.5;
-  ctx.lineCap = "round";
-  ctx.strokeStyle = "#1c2833";
-
-  const getPos = (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const src = e.touches ? e.touches[0] : e;
-    return {
-      x: ((src.clientX - rect.left) / rect.width) * canvas.width,
-      y: ((src.clientY - rect.top) / rect.height) * canvas.height
-    };
-  };
-
-  const start = (e) => {
-    e.preventDefault();
-    isDrawing = true;
-    const p = getPos(e);
-    ctx.beginPath();
-    ctx.moveTo(p.x, p.y);
-  };
-  const move = (e) => {
-    if (!isDrawing) return;
-    e.preventDefault();
-    const p = getPos(e);
-    ctx.lineTo(p.x, p.y);
-    ctx.stroke();
-  };
-  const end = () => {
-    if (!isDrawing) return;
-    isDrawing = false;
-    const visit = getActiveVisit();
-    if (visit) {
-      visit.signature = canvas.toDataURL("image/png");
-      saveData();
-      renderReport();
-    }
-  };
-
-  canvas.addEventListener("mousedown", start);
-  canvas.addEventListener("mousemove", move);
-  window.addEventListener("mouseup", end);
-  canvas.addEventListener("touchstart", start, { passive: false });
-  canvas.addEventListener("touchmove", move, { passive: false });
-  window.addEventListener("touchend", end);
-}
-
-function loadSignatureToCanvas(dataUrl) {
-  const canvas = document.getElementById("sig-canvas");
-  if (!canvas) return;
-  const ctx = canvas.getContext("2d");
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  if (!dataUrl) return;
-  const img = new Image();
-  img.onload = () => ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  img.src = dataUrl;
-}
-
-function clearSignature() {
-  const visit = getActiveVisit();
-  if (!visit) return;
-  visit.signature = "";
-  saveData();
-  loadSignatureToCanvas("");
-  renderReport();
-}
-
-function openReportView() {
-  const visit = getActiveVisit();
-  loadSignatureToCanvas(visit ? visit.signature : "");
-  renderReport();
-  showView("report");
-}
-
-function prepareAndPrint() {
-  renderReport();
-  window.print();
-}
-
-function renderReport() {
-  const visit = getActiveVisit();
-  const container = document.getElementById("report-content");
-  if (!visit || !container) return;
-  const langSelect = document.getElementById("report-lang-select");
-  const lang = langSelect ? langSelect.value : currentLang;
-  const items = Array.isArray(visit.items) ? visit.items : [];
-  const counts = { ok: 0, issue: 0, pending: 0, na: 0 };
-  items.forEach((i) => {
-    if (counts[i.status] !== undefined) counts[i.status]++;
-  });
-
-  container.innerHTML = `
-    <div style="border-bottom:2px solid var(--primary);padding-bottom:12px;margin-bottom:16px;">
-      <img src="${getBrandLogoSrc(lang)}" class="report-logo" alt="ROVIAC" />
-      <h2 style="margin-top:10px;">${t("report.heading", lang)}</h2>
-      <p class="muted"><strong>${t("visit.project_name", lang)}:</strong> ${escapeHtml(visit.project)} | <strong>${t("visit.date", lang)}:</strong> ${escapeHtml(visit.date)} | <strong>${t("visit.inspector", lang)}:</strong> ${escapeHtml(visit.inspector)}</p>
-    </div>
-    <h3>${t("report.summary", lang)}</h3>
-    <div class="counters" style="margin-bottom:18px;">
-      <span class="tag ok">${counts.ok} ${t("item.status_ok", lang)}</span>
-      <span class="tag issue">${counts.issue} ${t("item.status_issue", lang)}</span>
-      <span class="tag pending">${counts.pending} ${t("item.status_pending", lang)}</span>
-      <span class="tag na">${counts.na} ${t("item.status_na", lang)}</span>
-    </div>
-    <h3>${t("report.evidences", lang)}</h3>
-    ${items
-      .map(
-        (i, idx) => `
-        <div class="report-item">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <strong>${idx + 1}. ${escapeHtml(i.title)}</strong>
-            <span class="tag ${i.status}">${t("item.status_" + i.status, lang)}</span>
-          </div>
-          ${i.notes ? `<p style="margin:6px 0 0;font-size:0.9rem;">${escapeHtml(i.notes)}</p>` : ""}
-          ${i.photo ? `<img src="${i.photo}" />` : ""}
-        </div>
-      `
-      )
-      .join("")}
-    ${
-      visit.signature
-        ? `<div class="report-item"><strong>${t("report.signed", lang)}</strong><br/><img class="report-sig" src="${visit.signature}" /></div>`
-        : ""
-    }
-  `;
-}
-
-function escapeHtml(str = "") {
-  return String(str).replace(/[&<>"']/g, (m) => ({ "&": "&", "<": "<", ">": ">", '"': """, "'": "'" }[m]));
-}
-
-// Arranque
-initPWA();
-initSignatureCanvas();
-setLanguage(currentLang);
+  if

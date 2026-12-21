@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#635f5a" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="ROVIAC" />
@@ -17,7 +18,6 @@
   <header class="topbar">
     <div class="brand">
       <img id="app-brand-logo" src="./roviac-largo-es.png" class="brand-logo" alt="ROVIAC" />
-      
     </div>
     <div class="topbar-actions">
       <button id="btn-install" class="btn small secondary hidden" onclick="installApp()">App</button>
@@ -41,7 +41,10 @@
 
     <!-- PANTALLA 2: VISITA -->
     <section id="view-visit" class="view">
-      <button class="btn link" onclick="showView('home')" data-i18n="common.back"></button>
+      <div class="label-row" style="margin-bottom:6px;">
+        <button class="btn link" onclick="showView('home')" data-i18n="common.back"></button>
+        <button type="button" class="btn small secondary" onclick="deleteActiveVisit()" data-i18n="common.delete"></button>
+      </div>
       <div class="card visit-header">
         <h2 id="visit-title-display"></h2>
         <p class="muted"><span id="visit-date-display"></span> · <span id="visit-inspector-display"></span></p>
@@ -131,7 +134,7 @@
 
   <!-- MODAL NUEVA VISITA -->
   <div id="modal-visit" class="modal hidden">
-    <form class="card modal-card form" onsubmit="createVisit(event)">
+    <form id="visit-form" class="card modal-card form" onsubmit="createVisit(event)">
       <h3 data-i18n="home.new_visit"></h3>
       <label>
         <span data-i18n="visit.project_name"></span>
